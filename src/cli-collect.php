@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 include_once __DIR__ . '/func-dsn.php';
 
-function fmc_collect_reports($imap, int $uid, array $headers): ?array
+// Null is an IMAP error, false is unrecognized mail, and an array is a recognized report.
+function fmc_collect_reports($imap, int $uid, array $headers): array|false|null
 {
     $structure = imap_fetchstructure($imap, $uid, FT_UID);
     if ($structure === false) {
@@ -34,7 +35,7 @@ function fmc_collect_reports($imap, int $uid, array $headers): ?array
     };
 
     if (empty($headers['x-failed-recipients']) || empty($headers['envelope-to']) || empty($headers['delivery-date'])) {
-        return [];
+        return false;
     };
 
     $body = imap_body($imap, $uid, FT_UID | FT_PEEK);
@@ -89,13 +90,15 @@ function fmc_collect_process(array $mbox, PDO $mysql, PDOStatement $bounce_stmt,
             error_log(imap_last_error() ?: 'Cannot fetch IMAP report for UID ' . $mid);
             continue;
         };
-        if ($reports === []) {
-            if (imap_mail_move($imap, strval($mid), $mbox['fjunk'], CP_UID)) {
+        if ($reports === false || $reports === []) {
+            $folder = $reports === false ? $mbox['fjunk'] : $mbox['ftrash'];
+            if (imap_mail_move($imap, strval($mid), $folder, CP_UID)) {
                 ++$skipped;
-                echo '!';
+                echo $reports === false ? '!' : '~';
             } else {
+                ++$failed;
                 echo 'E';
-                error_log(imap_last_error() ?: 'Cannot move IMAP message to Junk for UID ' . $mid);
+                error_log(imap_last_error() ?: 'Cannot move IMAP message to ' . $folder . ' for UID ' . $mid);
             };
             continue;
         };
@@ -185,8 +188,9 @@ return function (array $config, array $argv): int
     printf(
         "Collecting\n" .
         "Legend:\n" .
-        ". - processed and moved to \"Trash\"\n" .
-        "! - processed and moved to \"Junk\"\n" .
+        ". - bounce recorded and moved to \"Trash\"\n" .
+        "~ - recognized report without a bounce, moved to \"Trash\"\n" .
+        "! - unrecognized message moved to \"Junk\"\n" .
         "D - skipped because marked as deleted\n" .
         "E - error on message processing\n"
     );
