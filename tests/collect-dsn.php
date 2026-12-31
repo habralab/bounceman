@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../src/func-dsn.php';
 
-function expect_dsn_recipients(string $name, string $body, array $expected): void
+function expect_dsn_recipients(string $name, string $body, ?array $expected): void
 {
     $actual = fmc_dsn_recipients($body);
     if ($actual !== $expected) {
@@ -71,6 +71,40 @@ expect_dsn_recipients('folded diagnostic, status fallback, and isolated malforme
     'folded@example.test' => '550 mailbox is full and the recipient is not accepting more messages',
     'fallback@example.test' => '5.1.1',
     'next@example.test' => '550 destination host unavailable',
+]);
+
+expect_dsn_recipients('valid delayed-only report', <<<'DSN'
+Reporting-MTA: dns; relay.example.test
+
+Final-Recipient: rfc822; pending@example.test
+Action: delayed
+Status: 4.4.1
+DSN, []);
+
+expect_dsn_recipients('unusable report allows legacy fallback', <<<'DSN'
+Reporting-MTA: dns; relay.example.test
+
+Final-Recipient: rfc822; pending@example.test
+Action: failed
+DSN, null);
+
+expect_dsn_recipients('quoted ASCII local parts', <<<'DSN'
+Reporting-MTA: dns; relay.example.test
+
+Final-Recipient: rfc822; "user name"@example.test
+Action: failed
+Status: 5.1.1
+
+Final-Recipient: rfc822; "user\"quote"@example.test
+Action: failed
+Status: 5.1.2
+
+Final-Recipient: rfc822; "user name"@bad..test
+Action: failed
+Status: 5.1.1
+DSN, [
+    '"user name"@example.test' => '5.1.1',
+    '"user\\"quote"@example.test' => '5.1.2',
 ]);
 
 fwrite(STDOUT, "All synthetic DSN regression checks passed.\n");

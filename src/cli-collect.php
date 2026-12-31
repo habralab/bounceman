@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . '/func-dsn.php';
+include_once __DIR__ . '/func-dsn.php';
 
 function fmc_collect_reports($imap, int $uid, array $headers): ?array
 {
@@ -25,9 +25,12 @@ function fmc_collect_reports($imap, int $uid, array $headers): ?array
                 ENCQUOTEDPRINTABLE => quoted_printable_decode($body),
                 default => $body
             };
-            return $body === false ? [] : fmc_dsn_recipients($body);
+            $reports = $body === false ? null : fmc_dsn_recipients($body);
+            if ($reports !== null) {
+                return $reports;
+            };
+            break;
         };
-        return [];
     };
 
     if (empty($headers['x-failed-recipients']) || empty($headers['envelope-to']) || empty($headers['delivery-date'])) {
@@ -69,7 +72,7 @@ function fmc_collect_process(array $mbox, PDO $mysql, PDOStatement $bounce_stmt,
         $ov = imap_fetch_overview($imap, strval($mid), FT_UID);
         if (!$ov) {
             echo 'E';
-            error_log(imap_last_error());
+            error_log(imap_last_error() ?: 'Cannot fetch IMAP overview for UID ' . $mid);
             continue;
         };
         if ($ov[0]->deleted ?? false) {
@@ -83,7 +86,7 @@ function fmc_collect_process(array $mbox, PDO $mysql, PDOStatement $bounce_stmt,
         if ($reports === null) {
             ++$failed;
             echo 'E';
-            error_log(imap_last_error());
+            error_log(imap_last_error() ?: 'Cannot fetch IMAP report for UID ' . $mid);
             continue;
         };
         if ($reports === []) {
@@ -92,7 +95,7 @@ function fmc_collect_process(array $mbox, PDO $mysql, PDOStatement $bounce_stmt,
                 echo '!';
             } else {
                 echo 'E';
-                error_log(imap_last_error());
+                error_log(imap_last_error() ?: 'Cannot move IMAP message to Junk for UID ' . $mid);
             };
             continue;
         };
@@ -111,12 +114,17 @@ function fmc_collect_process(array $mbox, PDO $mysql, PDOStatement $bounce_stmt,
         try {
             $mysql->beginTransaction();
             foreach ($reports as $recipient => $error_text) {
+                $encoded = quoted_printable_encode(substr($error_text, 0, 65535));
+                if (strlen($encoded) > 65535) {
+                    // Leave room for encoding expansion and soft line breaks in a TEXT column.
+                    $encoded = quoted_printable_encode(substr($error_text, 0, 20000));
+                };
                 $bounce_stmt->execute([
                     'mbox_id' => $mbox['id'],
                     'date' => $date,
                     'env_to' => ($headers['envelope-to'] ?? '') ?: $mbox['username'],
                     'fld_rcpt' => $recipient,
-                    'err_txt' => quoted_printable_encode(substr($error_text, 0, 65535))
+                    'err_txt' => $encoded
                 ]);
             };
             $mysql->commit();
@@ -136,7 +144,7 @@ function fmc_collect_process(array $mbox, PDO $mysql, PDOStatement $bounce_stmt,
         } else {
             ++$failed;
             echo 'E';
-            error_log(imap_last_error());
+            error_log(imap_last_error() ?: 'Cannot move IMAP message to Trash for UID ' . $mid);
         };
     };
 
