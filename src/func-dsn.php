@@ -51,17 +51,18 @@ function fmc_dsn_recipients(string $body): ?array
     $body = str_replace(["\r\n", "\r"], "\n", $body);
     $blocks = preg_split("/\n{2,}/", trim($body));
     $reports = null;
+    $incompleteFailure = false;
     foreach (array_slice($blocks, 1) as $block) {
         $fields = fmc_collect_headers($block);
         $action = strtolower($fields['action'] ?? '');
         $status = $fields['status'] ?? '';
-        if (!in_array($action, ['failed', 'delayed', 'delivered', 'relayed', 'expanded'], true)
-            || !preg_match('/^[245]\.\d{1,3}\.\d{1,3}(?:[ \t]*\(.*\))?$/D', $status)) {
-            continue;
-        };
-
         $final = $fields['final-recipient'] ?? '';
-        if ($final === '') {
+        if (!in_array($action, ['failed', 'delayed', 'delivered', 'relayed', 'expanded'], true)
+            || $final === ''
+            || !preg_match('/^[245]\.\d{1,3}\.\d{1,3}(?:[ \t]*\(.*\))?$/D', $status)) {
+            if ($action === 'failed') {
+                $incompleteFailure = true;
+            };
             continue;
         };
         if ($action !== 'failed' || $status[0] === '2') {
@@ -76,5 +77,6 @@ function fmc_dsn_recipients(string $body): ?array
         $diagnostic = explode(';', $fields['diagnostic-code'] ?? '', 2);
         $reports[$recipient] = trim($diagnostic[1] ?? '') ?: $status;
     };
-    return $reports;
+    // A valid delay must not hide an incomplete failure from the legacy parser.
+    return $reports === [] && $incompleteFailure ? null : $reports;
 }

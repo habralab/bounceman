@@ -88,6 +88,17 @@ Final-Recipient: rfc822; pending@example.test
 Action: failed
 DSN, null);
 
+expect_dsn_recipients('incomplete failure with a valid delay allows legacy fallback', <<<'DSN'
+Reporting-MTA: dns; relay.example.test
+
+Final-Recipient: rfc822; failed@example.test
+Action: failed
+
+Final-Recipient: rfc822; pending@example.test
+Action: delayed
+Status: 4.4.1
+DSN, null);
+
 expect_dsn_recipients('quoted ASCII local parts', <<<'DSN'
 Reporting-MTA: dns; relay.example.test
 
