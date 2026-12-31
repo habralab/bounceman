@@ -157,8 +157,8 @@
         <?php foreach ($result as $row): ?>
             <tr>
                 <td><?= date('Y-m-d H:i:s', $row['delivery_date']) ?></td>
-                <td><?= $row['envelope_to'] ?></td>
-                <td><?= $row['recipient'] ?></td>
+                <td><?= htmlspecialchars($row['envelope_to']) ?></td>
+                <td><?= htmlspecialchars($row['recipient']) ?></td>
                 <td>
                     <a class="show-error">Show</a>
                 </td>
